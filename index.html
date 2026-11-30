@@ -86,34 +86,44 @@
             if (val === undefined || val === null || val === '') return 0.0;
             let limpio = String(val).replace('$', '').replace(' ', '').replace(',', '.').trim();
             let num = parseFloat(limpio);
-            return isNaN(num) ? 0.0 : num; // Si no es un número, devuelve 0
+            return isNaN(num) ? 0.0 : num;
         }
 
         function limpiarStock(val) {
-            if (val === undefined || val === null || val === '') return 1; // Solo si está vacío pone 1
+            if (val === undefined || val === null || val === '') return 1;
             let num = parseInt(String(val).replace(' ', '').trim());
-            return isNaN(num) ? 1 : num; // Respeta el 0. Si es texto raro, pone 1.
+            return isNaN(num) ? 1 : num;
         }
 
+        // ✅ NUEVA función auxiliar para normalizar texto (quita acentos y baja a minúsculas)
+        // Se usa tanto para generar slugs como para la búsqueda
+        function normalizar(str) {
+            return String(str)
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase();
+        }
+
+        // ✅ generarSlug CORREGIDA: ahora convierte "Café" → "cafe", "Ñandú" → "nandu", etc.
         function generarSlug(nombre) {
-            return nombre.toLowerCase().replace('&', 'and').replace(/'/g, "").replace(/"/g, "").replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+            return normalizar(nombre)
+                .replace(/&/g, 'and')
+                .replace(/['"`´]/g, '')
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
         }
 
         async function cargarDatos(tipo) {
-            // Actualizar botones
             document.getElementById('btn-general').classList.remove('active');
             document.getElementById('btn-originales').classList.remove('active');
             document.getElementById('btn-' + tipo).classList.add('active');
 
-            // Mostrar loading
             const lista = document.getElementById('productList');
             lista.innerHTML = `<div class="text-center text-warning py-5 w-100"><div class="spinner-border"></div><p class="mt-3">Cargando...</p></div>`;
 
             const url = tipo === 'general' ? URL_GENERAL : URL_ORIGINALES;
             const esOriginal = tipo === 'originales';
             const nombreCarpeta = esOriginal ? 'fotos_originales' : 'fotos';
-            
-            // Magia para que lea CSV (general) y TSV (originales)
             const delimitador = url.includes('tsv') ? "\t" : ",";
 
             Papa.parse(url, {
@@ -121,13 +131,14 @@
                 header: true,
                 skipEmptyLines: true,
                 delimiter: delimitador,
+                encoding: 'UTF-8', // ✅ forzamos UTF-8 por si hay BOM o caracteres especiales
                 complete: function(results) {
                     let html = '';
                     results.data.forEach(row => {
                         let nombre = (row['Nombre'] || '').trim();
                         let marca = (row['marca'] || '').trim();
                         let desc = (row['descripcion'] || '').trim();
-                        
+
                         if (!nombre || nombre === 'nan') return;
 
                         let genero = 'Unisex';
@@ -146,26 +157,29 @@
                         let mayor = limpiarPrecio(row['precio_mayor']);
                         let granMayor = limpiarPrecio(row['precio_gran_mayor']);
                         let stock = limpiarStock(row['stock']);
-                        
+
                         let slug = generarSlug(nombre);
                         let imagen = `./static/${nombreCarpeta}/${slug}.jpg`;
-                        
-                        let badgeGenero = genero === 'Mujer' ? '<span class="badge bg-danger-subtle text-danger" style="font-size:0.7rem;">Mujer</span>' : 
-                                          genero === 'Hombre' ? '<span class="badge bg-primary-subtle text-primary" style="font-size:0.7rem;">Hombre</span>' : 
+
+                        let badgeGenero = genero === 'Mujer' ? '<span class="badge bg-danger-subtle text-danger" style="font-size:0.7rem;">Mujer</span>' :
+                                          genero === 'Hombre' ? '<span class="badge bg-primary-subtle text-primary" style="font-size:0.7rem;">Hombre</span>' :
                                           '<span class="badge bg-warning-subtle text-warning-emphasis" style="font-size:0.7rem;">Unisex</span>';
 
                         let claseAgotado = stock <= 0 ? 'card-agotado' : '';
                         let badgeAgotado = stock <= 0 ? '<div class="badge-agotado">AGOTADO</div>' : '';
                         let badgeOriginal = esOriginal ? '<div class="badge-original">★ Original</div>' : '';
 
-                        let boton = stock > 0 ? 
+                        let boton = stock > 0 ?
                             `<a href="https://wa.me/584228490047?text=Hola,%20estoy%20interesado%20en%20el%20perfume:%20${encodeURIComponent(nombre)}%20-%20Marca:%20${encodeURIComponent(marca)}.%20Precio%20Detal:%20$${detal.toFixed(2)}" target="_blank" class="btn btn-whatsapp btn-sm w-100">💬 Pedir por WhatsApp</a>` :
                             `<button class="btn btn-agotado btn-sm w-100" disabled>❌ Agotado</button>`;
 
                         let onerrorImg = `if (!this.dataset.tried) { this.dataset.tried='jpeg'; this.src = this.src.replace(/\\.jpg$/, '.jpeg'); } else if (this.dataset.tried=='jpeg') { this.dataset.tried='png'; this.src = this.src.replace(/\\.jpeg$/, '.png'); } else if (this.dataset.tried=='png') { this.dataset.tried='webp'; this.src = this.src.replace(/\\.png$/, '.webp'); } else { this.onerror=null; this.parentElement.innerHTML='<span class=\\'text-muted small\\'>📷 Sin imagen</span>'; }`;
 
+                        // ✅ data-search ahora usa normalizar() para ignorar acentos al buscar
+                        let searchData = normalizar(`${marca} ${nombre} ${descLimpia}`);
+
                         html += `
-                        <div class="col-6 col-md-4 col-lg-3 product-item" data-search="${marca.toLowerCase()} ${nombre.toLowerCase()} ${descLimpia.toLowerCase()}">
+                        <div class="col-6 col-md-4 col-lg-3 product-item" data-search="${searchData}">
                             <div class="card card-perfume h-100 p-3 shadow-sm d-flex flex-column justify-content-between position-relative ${claseAgotado}">
                                 ${badgeAgotado}
                                 ${badgeOriginal}
@@ -207,12 +221,13 @@
             });
         }
 
+        // ✅ filterProducts CORREGIDA: busca sin importar acentos (cafe = café)
         function filterProducts() {
-            let input = document.getElementById('searchInput').value.toLowerCase();
-            let items = document.getElementsByClassName('product-item');
+            const input = normalizar(document.getElementById('searchInput').value);
+            const items = document.getElementsByClassName('product-item');
             for (let i = 0; i < items.length; i++) {
-                let searchData = items[i].getAttribute('data-search');
-                items[i].style.display = searchData.includes(input) ? "" : "none";
+                const searchData = items[i].getAttribute('data-search') || '';
+                items[i].style.display = searchData.includes(input) ? '' : 'none';
             }
         }
 
